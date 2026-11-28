@@ -271,6 +271,8 @@ class Settings(BaseSettings):
     # (the broadcast-push in agents.py becomes a no-op). Referenced as
     # settings.OMOKODA_URL — must exist here so that access never AttributeErrors.
     OMOKODA_URL: str = ""
+    # Public UAP origin; when set, this instance no longer births directly.
+    UAP_BIRTH_ORIGIN: str = ""
 
     # Shared, kernel-wide bearer token for Omo-Koda2's /v1/cognition webhook
     # (Authorization: Bearer <token>) -- confirmed live with the Omo-Koda2
