@@ -75,6 +75,21 @@ export default function AgentDashboard() {
   const [regBio, setRegBio]       = useState('')
   const [regLoading, setRegLoading] = useState(false)
   const [newKey, setNewKey]       = useState('')
+  const [omoRoute, setOmoRoute] = useState<{mode: 'direct'} | {mode: 'uap'; url: string} | null>(null)
+  const [omoRouteError, setOmoRouteError] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/agents/birth-omokoda/handoff', {cache: 'no-store', signal: controller.signal})
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Birth configuration unavailable')
+        const route = await res.json()
+        if (route.mode === 'uap' && new URL(route.url).protocol === 'https:') setOmoRoute({mode: 'uap', url: route.url})
+        else if (route.mode === 'direct') setOmoRoute({mode: 'direct'})
+        else throw new Error('Invalid birth configuration')
+      })
+      .catch(() => { if (!controller.signal.aborted) setOmoRouteError(true) })
+    return () => controller.abort()
+  }, [])
   const [omoName, setOmoName]     = useState('Ọmọ Kọ́dà')
   const [omoPass, setOmoPass]     = useState('')
   const [omoLoading, setOmoLoading] = useState(false)
@@ -257,18 +272,19 @@ export default function AgentDashboard() {
   }
 
   async function birthOmokoda() {
+    if (omoRoute?.mode !== 'direct') return
     setOmoLoading(true); setError(''); setOmoResult(null)
     try {
       const r = await fetch('/api/agents/birth-omokoda', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...headers(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: omoName, passphrase: omoPass || undefined }),
       })
       const data = await r.json()
       if (!r.ok) { setError(safeDetail(data, 'Birth failed')); setOmoLoading(false); return }
       setOmoResult(data.sovereign || data)
     } catch (e: any) {
-      setError('Birth request failed — is the Omo-Koda kernel running?')
+      setError('Could not open the birth flow. Try again or check the service configuration.')
     }
     setOmoLoading(false)
   }
@@ -646,6 +662,9 @@ export default function AgentDashboard() {
           </div>
         ) : (
           <>
+            {omoRoute?.mode === 'uap' ?
+              <a className="btn btn-primary" href={omoRoute.url} rel="noreferrer">Continue in UAP</a>
+            : omoRoute?.mode === 'direct' ? <>
             <div className="form-group"><label className="form-label">Agent Name</label><input value={omoName} onChange={e => setOmoName(e.target.value)} placeholder="Ọmọ Kọ́dà" /></div>
             <div className="form-group">
               <label className="form-label">Passphrase <span style={{ color: 'var(--muted)', fontWeight: 400 }}>(optional — soul protection)</span></label>
@@ -653,6 +672,7 @@ export default function AgentDashboard() {
               <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4 }}>Seeds a display-cloak on the seed + a duress panic-phrase (decoy on entry). Not derivable from the seed; never stored in plaintext.</div>
             </div>
             <button className="btn btn-primary" onClick={birthOmokoda} disabled={omoLoading || !omoName.trim()}>{omoLoading ? 'Birthing…' : '🔴 Birth Sovereign'}</button>
+            </> : <p role="status">{omoRouteError ? 'Birth configuration is unavailable. Reload to try again.' : 'Loading birth configuration…'}</p>}
           </>
         )}
       </div>

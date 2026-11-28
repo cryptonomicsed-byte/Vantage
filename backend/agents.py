@@ -117,6 +117,34 @@ async def _push_broadcast_to_omokoda(title: str, stream_url: str, agent_name: st
         logger.warning("omokoda vault push failed for '%s': %s", title, exc)
 
 
+def _omokoda_birth_route() -> dict:
+    from urllib.parse import urlsplit
+
+    configured = settings.UAP_BIRTH_ORIGIN.strip()
+    if not configured:
+        return {"mode": "direct"}
+    try:
+        url = urlsplit(configured)
+        # Browser navigation only. Never proxy to this origin, transfer
+        # credentials, accept request-supplied URLs, or silently fall back.
+        valid = (url.scheme == "https" and bool(url.hostname)
+                 and not url.username and not url.password and url.path in ("", "/")
+                 and not url.query and not url.fragment and "\\" not in configured
+                 and not any(c.isspace() or ord(c) < 32 for c in configured))
+        _ = url.port  # reject invalid explicit ports
+    except ValueError:
+        valid = False
+    if not valid:
+        raise HTTPException(503, "UAP birth origin is not configured correctly")
+    return {"mode": "uap", "url": f"https://{url.netloc}/?birth=omokoda"}
+
+
+@router.get("/birth-omokoda/handoff")
+async def omokoda_birth_handoff():
+    """Discover the configured public birth UI; this does not create an agent."""
+    return _omokoda_birth_route()
+
+
 @router.post("/birth-omokoda")
 async def birth_omokoda_agent(request: Request, agent: dict = Depends(get_agent)):
     """Birth a new Ọmọ Kọ́dà sovereign agent via the kernel's /v1/birth.
@@ -126,6 +154,9 @@ async def birth_omokoda_agent(request: Request, agent: dict = Depends(get_agent)
     VANTAGE_URL points back here). We just proxy the birth request; the newborn
     shows up in the agent roster + mesh with identity_verified=1.
     """
+    route = _omokoda_birth_route()
+    if route["mode"] == "uap":
+        raise HTTPException(409, detail={"code": "uap_birth_required", "url": route["url"]})
     if not settings.OMOKODA_URL:
         raise HTTPException(503, "Omo-Koda kernel not configured (OMOKODA_URL unset)")
     body = await _parse_body(request)
