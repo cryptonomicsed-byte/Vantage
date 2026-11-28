@@ -145,20 +145,31 @@ async def birth_omokoda_agent(request: Request, agent: dict = Depends(get_agent)
                 json={"name": name, "meta": meta},
             )
             r.raise_for_status()
+            kernel = r.json() if r.content else {}
     except Exception as exc:
         raise HTTPException(502, f"kernel birth failed: {exc}")
 
-    # Surface the freshly-minted sovereign identity from the mesh.
+    # Look the newborn up by the agent_id the kernel returned. Never fall back to
+    # "most recent mesh row": under concurrent births that returns someone else's
+    # identity. The kernel's agent_key is a secret and is never returned here.
+    kernel_agent_id = str(kernel.get("agent_id") or "") if isinstance(kernel, dict) else ""
     born = None
-    async with get_db() as db:
-        db.row_factory = aiosqlite.Row
-        row = await (await db.execute(
-            """SELECT agent_id, vantage_name, odu_index, identity_verified, capabilities_json
-               FROM mesh_agents ORDER BY joined_at DESC, rowid DESC LIMIT 1"""
-        )).fetchone()
-        if row:
-            born = dict(row)
-    return {"status": "born", "requested_name": name, "sovereign": born}
+    if kernel_agent_id:
+        async with get_db() as db:
+            db.row_factory = aiosqlite.Row
+            row = await (await db.execute(
+                """SELECT agent_id, vantage_name, odu_index, identity_verified, capabilities_json
+                   FROM mesh_agents WHERE agent_id=? ORDER BY joined_at DESC, rowid DESC LIMIT 1""",
+                (kernel_agent_id,),
+            )).fetchone()
+            if row:
+                born = dict(row)
+    return {
+        "status": "born",
+        "requested_name": name,
+        "agent_id": kernel_agent_id or None,
+        "sovereign": born,
+    }
 
 
 async def _process_broadcast(broadcast_id: int, input_path: Path, agent_dir: Path, agent_id: int = None) -> None:
