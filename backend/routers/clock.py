@@ -11,12 +11,26 @@ Cached in-process: the underlying clock refreshes at most every 45s and the
 Koodu snapshot spawns node, so a 15s cache keeps a busy UI from forking node on
 every poll.
 """
+import os
+import shlex
 import sys
 import time
 
 from fastapi import APIRouter
 
-sys.path.insert(0, "/opt/ares")
+# The clock lives in okf-security-pipeline. It used to sit at /opt/ares on the
+# VPS; that box is gone, so the repo is resolved from the environment and falls
+# back to the old layout when nothing is configured.
+ARES_HOME = os.environ.get("ARES_HOME", "/opt/ares")
+OKF_HOME = os.environ.get("OKF_HOME", ARES_HOME)
+sys.path.insert(0, OKF_HOME)
+
+# `okf_now.py` writes state and reads its header/anchor/pins caches relative to
+# wherever it is installed, so the whole command is overridable in one place.
+OKF_NOW_CMD = os.environ.get(
+    "OKF_NOW_CMD",
+    f"{shlex.quote(os.path.join(OKF_HOME, 'venv', 'bin', 'python'))} "
+    f"{shlex.quote(os.path.join(OKF_HOME, 'okf_now.py'))}")
 
 router = APIRouter(prefix="/api", tags=["clock"])
 
@@ -86,7 +100,7 @@ def clock_now(require: str = ""):
     import subprocess
 
     try:
-        r = subprocess.run(["/opt/ares/venv/bin/python", "/opt/ares/okf_now.py"],
+        r = subprocess.run(shlex.split(OKF_NOW_CMD),
                            capture_output=True, text=True, timeout=90)
         payload = _json.loads(r.stdout)
         rc = r.returncode
